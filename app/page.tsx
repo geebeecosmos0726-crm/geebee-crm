@@ -2021,7 +2021,7 @@ export default function Home() {
     { label: "Fulfilment", module: "Fulfilment" as CrmModule, icon: Truck, items: [{ label: "Sent to Customer", section: "Sent to Customer", count: String(orders.filter((order) => order.status === "Sent to customer").length) }] },
     { label: "Billing", module: "Billing" as CrmModule, icon: ReceiptText, items: [{ label: "Invoices", section: "Invoices", count: String(invoices.filter((i) => i.status !== "Paid").length) }, { label: "Payments", section: "Payments", count: "2" }, { label: "Outstanding", section: "Outstanding" }, { label: "Ageing", section: "Ageing" }] },
     { label: "Imports", module: "Imports" as CrmModule, icon: ShipWheel, items: [{ label: "Suppliers", section: "Suppliers", count: String(suppliers.length) }, { label: "Purchase Orders", section: "Purchase Orders", count: String(purchases.filter((purchase) => !["Delivered", "Cancelled"].includes(purchase.status)).length) }, { label: "Shipments", section: "Shipments" }, { label: "Containers", section: "Containers" }, { label: "Landed Cost", section: "Landed Cost" }] },
-    { label: "Reports", module: "Reports" as CrmModule, icon: ChartNoAxesCombined, items: [{ label: "Sales", section: "Sales Report" }, { label: "Weekly best sellers", section: "Weekly Best Sellers" }, { label: "Customers", section: "Customer Report" }, { label: "Products", section: "Product Report" }, { label: "Inventory", section: "Inventory Report" }, { label: "Payments", section: "Payment Report" }, { label: "Sales Team", section: "Sales Team Report" }] },
+    { label: "Reports", module: "Reports" as CrmModule, icon: ChartNoAxesCombined, items: [{ label: "Sales", section: "Sales Report" }, { label: "Best sellers", section: "Weekly Best Sellers" }, { label: "Customers", section: "Customer Report" }, { label: "Products", section: "Product Report" }, { label: "Inventory", section: "Inventory Report" }, { label: "Payments", section: "Payment Report" }, { label: "Sales Team", section: "Sales Team Report" }] },
     { label: "Automation", module: "Automation" as CrmModule, icon: Bot, items: [{ label: "Rules", section: "Rules" }, { label: "Notifications", section: "Notifications" }, { label: "Templates", section: "Templates" }] },
     { label: "Settings", module: "Settings" as CrmModule, icon: Settings, items: [{ label: "Users", section: "Settings" }, { label: "Roles", section: "Settings" }, { label: "Import / Export", section: "Data Transfer" }, { label: "Data recovery", section: "Recovery" }, { label: "GST", section: "GST" }, { label: "Warehouses", section: "Warehouses" }, { label: "WhatsApp", section: "WhatsApp" }, { label: "Integrations", section: "Integrations" }] },
   ];
@@ -3048,9 +3048,28 @@ function SalesTeamDashboard({ leads, quotes, orders, invoices }: { leads: Lead[]
   const businessOrders = orders.filter((order) => !["Advance order", "Backorder", "Cancelled"].includes(order.status)); const totalSales = businessOrders.reduce((total, order) => total + orderTotal(order), 0); const collections = invoices.filter((invoice) => invoice.status === "Paid").reduce((total, invoice) => total + (Number(invoice.amount.replace(/[^0-9.]/g, "")) || 0), 0); const outstanding = invoices.filter((invoice) => invoice.status !== "Paid" && invoice.status !== "Cancelled").reduce((total, invoice) => total + (Number(invoice.amount.replace(/[^0-9.]/g, "")) || 0), 0); const activeLeads = leads.filter((lead) => lead.status !== "Lost"); const conversion = activeLeads.length ? Math.round((businessOrders.length / activeLeads.length) * 100) : 0; const team = [...new Set(leads.map((lead) => lead.salesperson).filter(Boolean))];
   return <section className="panel sales-dashboard"><div className="panel-head"><div><span className="overline">SALES TEAM MANAGEMENT</span><h2>Sales team performance</h2><p>Live pipeline, conversion, sales and collections across {team.length || 0} assigned salesperson{team.length === 1 ? "" : "s"}.</p></div></div><div className="sales-metric-grid">{[["Team members", team.length], ["Leads", activeLeads.length], ["Enquiries", leads.filter((lead) => ["Requirement Received", "Quotation Sent", "Negotiation", "Confirmed"].includes(lead.status)).length], ["Quotes", quotes.length], ["Orders", businessOrders.length], ["Conversion", `${conversion}%`], ["Sales", money(totalSales)], ["Collections", money(collections)], ["Outstanding", money(outstanding)], ["Lost leads", leads.filter((lead) => lead.status === "Lost").length]].map(([label, value]) => <article key={String(label)}><span>{label}</span><b>{value}</b></article>)}</div><div className="sales-detail-strip"><span>Calls and follow-ups are managed in the Follow-ups workspace.</span><span>Metrics update from live leads, quotations, orders and invoices.</span></div></section>;
 }
+type BestSellerPeriod = "7d" | "1m" | "3m";
+
+function bestSellerPeriodStart(now: number, period: BestSellerPeriod) {
+  if (period === "7d") return now - 7 * 86400000;
+  // Subtract calendar months in IST, clamping dates such as March 31.
+  const offset = 330 * 60000;
+  const date = new Date(now + offset);
+  const day = date.getUTCDate();
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() - (period === "1m" ? 1 : 3));
+  const end = new Date(date.getTime());
+  end.setUTCMonth(end.getUTCMonth() + 1);
+  end.setUTCDate(0);
+  date.setUTCDate(Math.min(day, end.getUTCDate()));
+  return date.getTime() - offset;
+}
+
 function WeeklyBestSellers({ orders, catalogue, ledger }: { orders: Order[]; catalogue: CatalogueItem[]; ledger: InventoryLedgerEntry[] }) {
   const [now, setNow] = useState<number | null>(null);
   const [limit, setLimit] = useState(15);
+  const [period, setPeriod] = useState<BestSellerPeriod>("7d");
+  const periodLabel = period === "7d" ? "Last 7 days" : period === "1m" ? "Last 1 month" : "Last 3 months";
   const [category, setCategory] = useState("All categories");
   useEffect(() => { setNow(Date.now()); }, []);
   const report = useMemo(() => {
@@ -3066,7 +3085,7 @@ function WeeklyBestSellers({ orders, catalogue, ledger }: { orders: Order[]; cat
     let undated = 0;
     let orderCount = 0;
     if (now === null) return { items: [], undated, orderCount };
-    const start = now - 7 * 24 * 60 * 60 * 1000;
+    const start = bestSellerPeriodStart(now, period);
     for (const order of orders) {
       if (!["Sent to customer", "Received by customer"].includes(order.status)) continue;
       const savedTime = order.dispatchedAt ? Date.parse(order.dispatchedAt) : NaN;
@@ -3100,21 +3119,22 @@ function WeeklyBestSellers({ orders, catalogue, ledger }: { orders: Order[]; cat
       }
     }
     return { items: [...items.values()].sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue || a.sku.localeCompare(b.sku)), undated, orderCount };
-  }, [orders, catalogue, ledger, now]);
+  }, [orders, catalogue, ledger, now, period]);
   const categories = [...new Set(report.items.map((item) => item.category))].sort((a, b) => a.localeCompare(b));
   const selected = categories.includes(category) ? category : "All categories";
   const shown = selected === "All categories" ? categories : [selected];
   const dateLabel = (time: number) => new Date(time).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const qty = (value: number) => value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
   return <section className="reports-workspace">
-    <div className="report-hero"><div><span className="overline">REPORTS & ANALYTICS</span><h2>Weekly best sellers</h2><p>Top products in each category by units sold in fulfilled orders.</p></div><b>{report.orderCount}<small>fulfilled orders</small></b></div>
+    <div className="report-hero"><div><span className="overline">REPORTS & ANALYTICS</span><h2>Best sellers</h2><p>Top products in each category by units sold in fulfilled orders.</p></div><b>{report.orderCount}<small>fulfilled orders</small></b></div>
     <section className="panel weekly-sellers-controls">
-      <div><b>Last 7 days</b><p>{now === null ? "Loading dates…" : `${dateLabel(now - 7 * 86400000)} to ${dateLabel(now)} IST`}</p></div>
+      <div><b>{periodLabel}</b><p>{now === null ? "Loading dates…" : `${dateLabel(bestSellerPeriodStart(now, period))} to ${dateLabel(now)} IST`}</p></div>
+      <label>Period<select value={period} onChange={(event) => setPeriod(event.target.value as BestSellerPeriod)}><option value="7d">Last 7 days</option><option value="1m">Last 1 month</option><option value="3m">Last 3 months</option></select></label>
       <label>Category<select value={selected} onChange={(event) => setCategory(event.target.value)}><option>All categories</option>{categories.map((name) => <option key={name}>{name}</option>)}</select></label>
       <label>Items per category<select value={limit} onChange={(event) => setLimit(Number(event.target.value))}><option value={10}>Top 10</option><option value={15}>Top 15</option></select></label>
       <button className="outline" type="button" onClick={() => setNow(Date.now())}>Refresh period</button>
     </section>
-    <p className="report-note">Uses the recorded dispatch date for orders currently sent to or received by the customer. Average quantity is total units divided by the number of orders containing that SKU. Sales value includes product and order discounts.</p>
+    <p className="report-note">Uses the recorded dispatch date for orders currently sent to or received by the customer. Average quantity is total units divided by the number of orders containing that SKU in the selected period. Sales value includes product and order discounts.</p>
     {report.undated > 0 && <p className="report-note">{report.undated} fulfilled order(s) have no recorded dispatch date and are excluded.</p>}
     {!shown.length && <section className="panel"><p className="profile-empty">No dated fulfilled orders found in this period.</p></section>}
     {shown.map((name) => <section className="panel weekly-sellers-category" key={name}>

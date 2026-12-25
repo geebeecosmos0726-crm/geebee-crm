@@ -1,4 +1,5 @@
 "use client";
+import { orderLineTotal, orderPricing, roundOrderMoney } from "./lib/orderPricing";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "./product-lines.css";
 import "./catalogue.css";
@@ -2020,7 +2021,7 @@ export default function Home() {
     { label: "Fulfilment", module: "Fulfilment" as CrmModule, icon: Truck, items: [{ label: "Sent to Customer", section: "Sent to Customer", count: String(orders.filter((order) => order.status === "Sent to customer").length) }] },
     { label: "Billing", module: "Billing" as CrmModule, icon: ReceiptText, items: [{ label: "Invoices", section: "Invoices", count: String(invoices.filter((i) => i.status !== "Paid").length) }, { label: "Payments", section: "Payments", count: "2" }, { label: "Outstanding", section: "Outstanding" }, { label: "Ageing", section: "Ageing" }] },
     { label: "Imports", module: "Imports" as CrmModule, icon: ShipWheel, items: [{ label: "Suppliers", section: "Suppliers", count: String(suppliers.length) }, { label: "Purchase Orders", section: "Purchase Orders", count: String(purchases.filter((purchase) => !["Delivered", "Cancelled"].includes(purchase.status)).length) }, { label: "Shipments", section: "Shipments" }, { label: "Containers", section: "Containers" }, { label: "Landed Cost", section: "Landed Cost" }] },
-    { label: "Reports", module: "Reports" as CrmModule, icon: ChartNoAxesCombined, items: [{ label: "Sales", section: "Sales Report" }, { label: "Customers", section: "Customer Report" }, { label: "Products", section: "Product Report" }, { label: "Inventory", section: "Inventory Report" }, { label: "Payments", section: "Payment Report" }, { label: "Sales Team", section: "Sales Team Report" }] },
+    { label: "Reports", module: "Reports" as CrmModule, icon: ChartNoAxesCombined, items: [{ label: "Sales", section: "Sales Report" }, { label: "Weekly best sellers", section: "Weekly Best Sellers" }, { label: "Customers", section: "Customer Report" }, { label: "Products", section: "Product Report" }, { label: "Inventory", section: "Inventory Report" }, { label: "Payments", section: "Payment Report" }, { label: "Sales Team", section: "Sales Team Report" }] },
     { label: "Automation", module: "Automation" as CrmModule, icon: Bot, items: [{ label: "Rules", section: "Rules" }, { label: "Notifications", section: "Notifications" }, { label: "Templates", section: "Templates" }] },
     { label: "Settings", module: "Settings" as CrmModule, icon: Settings, items: [{ label: "Users", section: "Settings" }, { label: "Roles", section: "Settings" }, { label: "Import / Export", section: "Data Transfer" }, { label: "Data recovery", section: "Recovery" }, { label: "GST", section: "GST" }, { label: "Warehouses", section: "Warehouses" }, { label: "WhatsApp", section: "WhatsApp" }, { label: "Integrations", section: "Integrations" }] },
   ];
@@ -2033,7 +2034,7 @@ export default function Home() {
     ...auditEvents.filter((event) => event.action !== "Confirmed order returned to Draft").slice(0, 4).map((event) => ({ title: event.action, detail: `${event.actor_email} · ${event.module}`, time: new Date(event.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) })),
     ...invoices.filter((invoice) => invoice.status !== "Paid").slice(0, 2).map((invoice) => ({ title: `${invoice.status} invoice ${invoice.id}`, detail: `${invoice.client} · ${displayMoney(invoice.amount)} due ${invoice.due}`, time: "Needs attention" })),
   ].slice(0, 6);
-  const liveSections = new Set(["Overview", "Clients", "Leads", "Follow-ups", "Lost Leads", "Quotations", "Orders", "Confirmed Orders", "Dispatch Plan", "Sent to Customer", "Backorders", "Invoices", "Catalogue", "Categories", "Product Stock Inventory", "Fetch Orders", "Transporters", "Suppliers", "Purchase Orders", "Notifications", "Sales Team Report", "Sales Report", "Customer Report", "Product Report", "Inventory Report", "Payment Report", "Settings", "Recovery", "Data Transfer"]);
+  const liveSections = new Set(["Overview", "Clients", "Leads", "Follow-ups", "Lost Leads", "Quotations", "Orders", "Confirmed Orders", "Dispatch Plan", "Sent to Customer", "Backorders", "Invoices", "Catalogue", "Categories", "Product Stock Inventory", "Fetch Orders", "Transporters", "Suppliers", "Purchase Orders", "Notifications", "Sales Team Report", "Sales Report", "Weekly Best Sellers", "Customer Report", "Product Report", "Inventory Report", "Payment Report", "Settings", "Recovery", "Data Transfer"]);
   const activeModule = navigationGroups.find((group) => group.items.some((item) => item.section === section))?.module || "Dashboard";
   const currentModuleAccess = isAdmin ? "edit" : memberModuleAccess(allowedModules, activeModule);
   const isViewOnly = currentModuleAccess === "view";
@@ -2190,6 +2191,7 @@ export default function Home() {
         {["Leads", "Lost Leads"].includes(section) && <LeadsPanel leads={leads.filter((lead) => section === "Lost Leads" ? lead.status === "Lost" : lead.status !== "Lost").filter((lead) => `${lead.id} ${lead.company} ${lead.contact} ${lead.city}`.toLowerCase().includes(search.toLowerCase()))} edit={(lead) => show("lead", lead)} updateStage={updateLeadStage} remove={(id) => { markForCloudDeletion("crm_leads", [id]); setLeads((current) => current.filter((lead) => lead.id !== id)); logActivity("Removed enquiry", "Enquiries", id); syncGoogleSheetAfterDelete(); flash("Enquiry removed"); }} />}{" "}
         {section === "Follow-ups" && <TasksDashboard tasks={visibleTasks} leads={leads} quotes={quotes} invoices={invoices} orders={orders} toggle={(id) => { setTasks((current) => current.map((task) => task.id === id ? { ...task, status: task.status === "Done" ? "Open" : "Done" } : task)); logActivity("Updated task", "Daily Tasks", id); }} edit={(task) => show("task", task)} remove={(id) => { if (!window.confirm("Delete this task permanently?")) return; markForCloudDeletion("crm_tasks", [id]); setTasks((current) => current.filter((task) => task.id !== id)); logActivity("Deleted task", "Daily Tasks", id); flash("Task deleted."); }} />}{" "}
         {section === "Sales Team Report" && <SalesTeamDashboard leads={leads} quotes={quotes} orders={orders} invoices={invoices} />}{" "}
+        {section === "Weekly Best Sellers" && <WeeklyBestSellers orders={orders} catalogue={catalogue} ledger={inventoryLedger} />}
         {["Sales Report", "Customer Report", "Product Report", "Inventory Report", "Payment Report"].includes(section) && <ReportsDashboard report={section} orders={orders} clients={clients} catalogue={catalogue} leads={leads} quotes={quotes} invoices={invoices} />}{" "}
         {section === "Quotations" && <QuotesPanel quotes={quotes.filter((quote) => `${quote.id} ${quote.customer}`.toLowerCase().includes(search.toLowerCase()))} edit={(quote) => show("quote", quote)} remove={(id) => { markForCloudDeletion("crm_quotes", [id]); setQuotes((current) => current.filter((quote) => quote.id !== id)); logActivity("Removed quotation", "Quotations", id); flash("Quotation removed"); }} convert={(quote) => { const customer = clients.find((client) => client.name === quote.customer); const first = quote.products[0] || { product: "", sku: "", quantity: 0, unitPrice: 0, discount: 0 }; const products = quote.products.map(({ discount: _discount, ...product }) => product); const order: Order = { id: `GB-${String(Date.now()).slice(-5)}`, client: quote.customer, city: customer?.city || "", product: first.product, sku: first.sku, quantity: first.quantity, unitPrice: first.unitPrice * (1 - first.discount / 100), products, eta: "", status: "Draft", payment: "Partial", avatar: customer?.avatar || initials(quote.customer) }; setOrders((current) => [...current, order]); setQuotes((current) => current.map((item) => item.id === quote.id ? { ...item, status: "Converted" } : item)); logActivity("Converted quotation to order", "Quotations", `${quote.id} → ${order.id}`); flash(`Draft order ${order.id} created from ${quote.id}`); }} />}{" "}
         {section === "Backorders" && <BackordersPanel orders={orders.filter(isVisibleBackorder)} clients={clients} edit={(order) => show("order", order)} cancel={cancelOrder} remove={isAdmin ? removeOrders : undefined} />}{" "}
@@ -2227,7 +2229,7 @@ export default function Home() {
         {section === "Recovery" && <RecoveryPanel canManage={isAdmin} session={session} clearBusinessData={() => { markForCloudDeletion("crm_clients", clients.map((client) => client.id)); markForCloudDeletion("crm_orders", orders.map((order) => order.id)); markForCloudDeletion("crm_invoices", invoices.map((invoice) => invoice.id)); markForCloudDeletion("crm_leads", leads.map((lead) => lead.id)); markForCloudDeletion("crm_quotes", quotes.map((quote) => quote.id)); markForCloudDeletion("crm_tasks", tasks.map((task) => task.id)); markForCloudDeletion("crm_transporters", transporters.map((transporter) => transporter.id)); setOrders([]); setClients([]); setInvoices([]); setLeads([]); setQuotes([]); setTasks([]); setTransporters([]); setPurchases([]); flash("Business records have been permanently cleared. SKU catalogue was preserved."); }} applyRestore={(data) => { setOrders(data.orders); setClients(data.clients); setInvoices(data.invoices); setCatalogue(data.catalogue); setLeads(data.leads); setQuotes(data.quotes); setTasks(data.tasks); setTransporters(data.transporters || []); logActivity("Applied Google Sheets recovery", "Data recovery", "Recovery snapshot created before restore"); flash("Backup restored. Your previous CRM state is saved as a recovery snapshot."); }} />}{" "}
         {section === "Purchase Orders" && <PurchaseOrdersPanel purchases={purchases.filter((purchase) => `${purchase.id} ${purchase.supplier} ${purchase.lines.map((line) => `${line.sku} ${line.product}`).join(" ")}`.toLowerCase().includes(search.toLowerCase()))} catalogue={catalogue} lowStockProducts={lowStockProducts} add={(product) => show("purchase", product ? { lines: [{ sku: product.sku, product: catalogueName(product), quantity: Math.max(1, (product.reorderThreshold || 0) * 2 - availableStock(product)), receivedQuantity: 0 }], supplier: product.supplier || "" } : null)} edit={(purchase) => show("purchase", purchase)} receive={receivePurchase} cancel={(purchase) => { if (!window.confirm(`Cancel purchase order ${purchase.id}? No stock will be changed.`)) return; setPurchases((current) => current.map((item) => item.id === purchase.id ? { ...item, status: "Cancelled" } : item)); logActivity("Cancelled purchase order", "Purchase Orders", purchase.id); flash("Purchase order cancelled."); }} remove={deletePurchase} />} {" "}
         {section === "Notifications" && <AutomationPanel />}{" "}
-        {!(["Overview", "Orders", "Confirmed Orders", "Dispatch Plan", "Clients", "Leads", "Enquiries", "Follow-ups", "Lost Leads", "Quotations", "Backorders", "Invoices", "Catalogue", "Product Stock Inventory", "Categories", "Fetch Orders", "Transporters", "Suppliers", "Purchase Orders", "Settings", "Recovery", "Data Transfer", "Notifications", "Sales Team Report", "Sales Report", "Customer Report", "Product Report", "Inventory Report", "Payment Report"].includes(section)) && (
+        {!(["Overview", "Orders", "Confirmed Orders", "Dispatch Plan", "Clients", "Leads", "Enquiries", "Follow-ups", "Lost Leads", "Quotations", "Backorders", "Invoices", "Catalogue", "Product Stock Inventory", "Categories", "Fetch Orders", "Transporters", "Suppliers", "Purchase Orders", "Settings", "Recovery", "Data Transfer", "Notifications", "Sales Team Report", "Sales Report", "Weekly Best Sellers", "Customer Report", "Product Report", "Inventory Report", "Payment Report"].includes(section)) && (
           <section className="panel coming">
             <div className="modal-mark">
               <ClipboardList size={22} />
@@ -3045,6 +3047,81 @@ function TasksDashboard({ tasks, leads, quotes, invoices, orders, toggle, edit, 
 function SalesTeamDashboard({ leads, quotes, orders, invoices }: { leads: Lead[]; quotes: Quote[]; orders: Order[]; invoices: Invoice[] }) {
   const businessOrders = orders.filter((order) => !["Advance order", "Backorder", "Cancelled"].includes(order.status)); const totalSales = businessOrders.reduce((total, order) => total + orderTotal(order), 0); const collections = invoices.filter((invoice) => invoice.status === "Paid").reduce((total, invoice) => total + (Number(invoice.amount.replace(/[^0-9.]/g, "")) || 0), 0); const outstanding = invoices.filter((invoice) => invoice.status !== "Paid" && invoice.status !== "Cancelled").reduce((total, invoice) => total + (Number(invoice.amount.replace(/[^0-9.]/g, "")) || 0), 0); const activeLeads = leads.filter((lead) => lead.status !== "Lost"); const conversion = activeLeads.length ? Math.round((businessOrders.length / activeLeads.length) * 100) : 0; const team = [...new Set(leads.map((lead) => lead.salesperson).filter(Boolean))];
   return <section className="panel sales-dashboard"><div className="panel-head"><div><span className="overline">SALES TEAM MANAGEMENT</span><h2>Sales team performance</h2><p>Live pipeline, conversion, sales and collections across {team.length || 0} assigned salesperson{team.length === 1 ? "" : "s"}.</p></div></div><div className="sales-metric-grid">{[["Team members", team.length], ["Leads", activeLeads.length], ["Enquiries", leads.filter((lead) => ["Requirement Received", "Quotation Sent", "Negotiation", "Confirmed"].includes(lead.status)).length], ["Quotes", quotes.length], ["Orders", businessOrders.length], ["Conversion", `${conversion}%`], ["Sales", money(totalSales)], ["Collections", money(collections)], ["Outstanding", money(outstanding)], ["Lost leads", leads.filter((lead) => lead.status === "Lost").length]].map(([label, value]) => <article key={String(label)}><span>{label}</span><b>{value}</b></article>)}</div><div className="sales-detail-strip"><span>Calls and follow-ups are managed in the Follow-ups workspace.</span><span>Metrics update from live leads, quotations, orders and invoices.</span></div></section>;
+}
+function WeeklyBestSellers({ orders, catalogue, ledger }: { orders: Order[]; catalogue: CatalogueItem[]; ledger: InventoryLedgerEntry[] }) {
+  const [now, setNow] = useState<number | null>(null);
+  const [limit, setLimit] = useState(15);
+  const [category, setCategory] = useState("All categories");
+  useEffect(() => { setNow(Date.now()); }, []);
+  const report = useMemo(() => {
+    const products = new Map<string, CatalogueItem>();
+    for (const product of catalogue) if (!products.has(skuKey(product.sku))) products.set(skuKey(product.sku), product);
+    const dispatchTimes = new Map<string, number>();
+    for (const entry of ledger) {
+      if (entry.transaction_type !== "Dispatch") continue;
+      const time = Date.parse(entry.occurred_at);
+      if (Number.isFinite(time)) dispatchTimes.set(entry.transaction_id, time);
+    }
+    const items = new Map<string, { sku: string; name: string; category: string; quantity: number; revenue: number; orders: Set<string> }>();
+    let undated = 0;
+    let orderCount = 0;
+    if (now === null) return { items: [], undated, orderCount };
+    const start = now - 7 * 24 * 60 * 60 * 1000;
+    for (const order of orders) {
+      if (!["Sent to customer", "Received by customer"].includes(order.status)) continue;
+      const savedTime = order.dispatchedAt ? Date.parse(order.dispatchedAt) : NaN;
+      const ledgerTime = order.inventoryDispatchTransactionId ? dispatchTimes.get(order.inventoryDispatchTransactionId)
+        ?? dispatchTimes.get("reconcile:" + order.inventoryDispatchTransactionId) : undefined;
+      const time = Number.isFinite(savedTime) ? savedTime : ledgerTime;
+      if (time === undefined || !Number.isFinite(time)) { undated++; continue; }
+      if (time < start || time > now) continue;
+      orderCount++;
+      const lines = linesFor(order);
+      const pricing = orderPricing(lines, order as Order & { orderDiscountPercent?: number; orderDiscountAmount?: number });
+      const lineSubtotal = lines.reduce((sum, line) => sum + orderLineTotal(line), 0);
+      let running = 0;
+      let allocated = 0;
+      for (const line of lines) {
+        const lineValue = orderLineTotal(line);
+        running += lineValue;
+        const next = lineSubtotal > 0 ? roundOrderMoney(pricing.total * running / lineSubtotal) : 0;
+        const revenue = roundOrderMoney(next - allocated);
+        allocated = next;
+        if (!line.sku || !Number.isFinite(line.quantity) || line.quantity <= 0) continue;
+        const key = skuKey(line.sku);
+        if (!key) continue;
+        const product = products.get(key);
+        const item = items.get(key) || { sku: product?.sku || line.sku, name: product?.name || line.product || "Unnamed product",
+          category: product?.category?.trim() || "Uncategorised", quantity: 0, revenue: 0, orders: new Set<string>() };
+        item.quantity += line.quantity;
+        item.revenue = roundOrderMoney(item.revenue + revenue);
+        item.orders.add(order.id);
+        items.set(key, item);
+      }
+    }
+    return { items: [...items.values()].sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue || a.sku.localeCompare(b.sku)), undated, orderCount };
+  }, [orders, catalogue, ledger, now]);
+  const categories = [...new Set(report.items.map((item) => item.category))].sort((a, b) => a.localeCompare(b));
+  const selected = categories.includes(category) ? category : "All categories";
+  const shown = selected === "All categories" ? categories : [selected];
+  const dateLabel = (time: number) => new Date(time).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const qty = (value: number) => value.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  return <section className="reports-workspace">
+    <div className="report-hero"><div><span className="overline">REPORTS & ANALYTICS</span><h2>Weekly best sellers</h2><p>Top products in each category by units sold in fulfilled orders.</p></div><b>{report.orderCount}<small>fulfilled orders</small></b></div>
+    <section className="panel weekly-sellers-controls">
+      <div><b>Last 7 days</b><p>{now === null ? "Loading dates…" : `${dateLabel(now - 7 * 86400000)} to ${dateLabel(now)} IST`}</p></div>
+      <label>Category<select value={selected} onChange={(event) => setCategory(event.target.value)}><option>All categories</option>{categories.map((name) => <option key={name}>{name}</option>)}</select></label>
+      <label>Items per category<select value={limit} onChange={(event) => setLimit(Number(event.target.value))}><option value={10}>Top 10</option><option value={15}>Top 15</option></select></label>
+      <button className="outline" type="button" onClick={() => setNow(Date.now())}>Refresh period</button>
+    </section>
+    <p className="report-note">Uses the recorded dispatch date for orders currently sent to or received by the customer. Average quantity is total units divided by the number of orders containing that SKU. Sales value includes product and order discounts.</p>
+    {report.undated > 0 && <p className="report-note">{report.undated} fulfilled order(s) have no recorded dispatch date and are excluded.</p>}
+    {!shown.length && <section className="panel"><p className="profile-empty">No dated fulfilled orders found in this period.</p></section>}
+    {shown.map((name) => <section className="panel weekly-sellers-category" key={name}>
+      <h3>{name}</h3><div className="table-wrap"><table className="records"><thead><tr><th>RANK</th><th>SKU</th><th>PRODUCT</th><th>ORDERS</th><th>AVG QTY / ORDER</th><th>TOTAL QTY</th><th>SALES VALUE</th></tr></thead>
+      <tbody>{report.items.filter((item) => item.category === name).slice(0, limit).map((item, index) => <tr key={item.sku}><td>{index + 1}</td><td><b>{item.sku}</b></td><td>{item.name}</td><td>{item.orders.size}</td><td>{qty(item.quantity / item.orders.size)}</td><td><b>{qty(item.quantity)}</b></td><td>{money(item.revenue)}</td></tr>)}</tbody></table></div>
+    </section>)}
+  </section>;
 }
 function ReportsDashboard({ report, orders, clients, catalogue, leads, quotes, invoices }: { report: string; orders: Order[]; clients: Client[]; catalogue: CatalogueItem[]; leads: Lead[]; quotes: Quote[]; invoices: Invoice[] }) {
   const amount = (value: string) => Number(value.replace(/[^0-9.]/g, "")) || 0;
